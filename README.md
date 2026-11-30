@@ -14,7 +14,7 @@ It distills about 40 on-device experiments from a native port of a GameCube game
 Copy the skill folder into your Claude Code skills directory:
 
 ```sh
-git clone https://github.com/<your-user>/r36s-game-optimization-skill
+git clone https://github.com/Noneawe/r36s-game-optimization-skill
 cp -r r36s-game-optimization-skill/r36s-game-optimization ~/.claude/skills/
 ```
 
