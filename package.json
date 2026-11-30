@@ -1,0 +1,11 @@
+{
+  "name": "r36s-game-optimization-skill",
+  "version": "0.2.0",
+  "description": "Claude Code skill: porting, debugging and optimizing 3D games on the R36S (RK3326, Cortex-A35, Mali-G31, ArkOS), from four on-device ports.",
+  "bin": { "r36s-game-optimization-skill": "bin/install.js" },
+  "files": ["bin", "r36s-game-optimization", "README.md", "LICENSE"],
+  "keywords": ["claude-code", "claude-skill", "r36s", "rk3326", "mali-g31", "arkos", "gles", "game-porting", "performance"],
+  "repository": { "type": "git", "url": "git+https://github.com/Noneawe/r36s-game-optimization-skill.git" },
+  "license": "MIT",
+  "engines": { "node": ">=14" }
+}
