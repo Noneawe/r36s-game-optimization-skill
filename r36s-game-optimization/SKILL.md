@@ -43,12 +43,18 @@ Super Mario Sunshine, same R36S, same spawn view in Delfino Plaza: an independen
 |---|---|---|
 | GPU active | ~32 ms | ~35 ms |
 | GPU busy share of the frame | 83% | 44% |
+| GL draw calls | ~411 | ~790 |
 | non-fragment jobs | 1145 | 1245 |
 | vertex/tiler queue cycles | 3.8 M | 8.9 M |
 | CPU, all threads | ~85 ms | ~73 ms |
 | largest CPU thread | ~28 ms | ~46 ms |
 
-It did not win by doing less GPU work, fewer draw calls (job counts are similar) or less total CPU. It won by overlapping: three CPU stages (game, command decode and record, GL submission) each under the frame time, and a GPU that is rarely left waiting.
+It did not win by doing less GPU work or using less total CPU. Measured sources:
+- **Overlap.** Three CPU stages (game, command decode and record, GL submission) each under the frame time. Forcing decode and GL onto one thread (`SMS_INLINE_GL=1`) dropped it from ~25 to ~16 FPS (40 to 61 ms).
+- **Less waiting.** Even single-threaded it took 61 ms against our 81 ms, with similar CPU on that thread (45 vs 46 ms).
+- **Half the draw calls.** Of ~1089 guest draws per frame it culled ~509 and submitted ~411 GL draws (batching and instancing), against our ~790. The time share of this part was not isolated.
+
+Job counts are a poor proxy for draw calls: they were similar while draw calls differed by 2x.
 
 Design points seen in its source and docs (not measured one by one, so test each):
 - Recording makes no GL calls; recorded segments (every 256 KiB) go to a submission thread while the frame is still being built.
@@ -67,7 +73,7 @@ Design points seen in its source and docs (not measured one by one, so test each
 - Removing individual GPU sync points (e.g. query reads) one at a time: the wait just moves to eglSwapBuffers. Design the pipeline with none (section 2b), then measure GPU busy share.
 - `glFlush` per present, swap-interval tricks, SWAP_EVERY: no change.
 - Reducing logic frequency of far objects: gain under 5 ms and breaks determinism.
-- Culling batches on CPU against the frustum when the game already culls: zero batches rejected.
+- Culling our merged batches on CPU against the frustum: zero batches rejected. This does not show that culling is useless: a renderer culling per draw and cluster bounds rejected ~47% of guest draws in the same game.
 
 ## 4. Debugging and bottleneck hunting playbook
 
