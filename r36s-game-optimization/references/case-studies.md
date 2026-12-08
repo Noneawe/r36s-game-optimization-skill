@@ -10,7 +10,8 @@ Result: worst scene (Delfino Plaza) ~89 ms/frame, Ricco ~61 ms, hotel ~41 ms wit
 - GPU active ~56 ms per frame (Mali counters), CPU of the GL thread ~43 ms; the frame behaved like their sum.
 - Almost every draw was preceded by a real state change: 280 matrix loads, 106 GEN_MODE, ~100 blend, ~97 texture per frame. Batching inside one flush merged 3 draws per frame.
 - Helped: simplified fragment shaders (121 to 91 ms), static buffers (147 to 93 ms), async GL thread, PGO (-4..-5%), query reads two frames late (-3 ms).
-- Did nothing: `glDrawRangeElementsBaseVertex`, `glFlush` every N draws, reducing attributes, `early_fragment_tests`, cpuidle off, prefetch, removing one sync read (the wait moved to swap), ThinLTO (crash at start).
+- Did nothing: `glDrawRangeElementsBaseVertex`, reducing attributes, `early_fragment_tests`, cpuidle off, prefetch, removing one sync read (the wait moved to swap), ThinLTO (crash at start).
+- Late finding: libmali held the whole frame's GPU work until the swap, which then blocked ~35 ms while it ran. `glFlush` every 50 draws moved the vertex/tiler half into submission: -10 to -12 ms in Delfino, -5 ms in Ricco, -3.5 ms in the hotel, identical picture and player positions.
 - Method that paid off: GL-call replay variants, thread sampler with PC chains, Mali counters, histogram of why each batch flushed.
 
 ## 2. Call of Duty 4 (KisakCOD, D3D9 to GLES layer, killhouse low preset)
@@ -36,7 +37,7 @@ Result: race frame 116-128 ms (8.6 FPS) at first, ~39-43 ms (23-25 FPS) after fi
 - **Fragment shader was the real GPU cost**: a trivial shader gave 52 ms; fill was ~65 ms of the frame. Fix: one fragment program per state combination (stage setup, alpha test, fog, fade) with the values compiled in as constants: 52-65 ms, and then halving or quartering the pixels no longer changed the time.
 - Compile cost: ~250 ms per variant on Mali (visible hitches, ALSA underruns). Fix: save `glGetProgramBinary` blobs in a cache keyed by hash of source + GL_VERSION + GL_RENDERER; prewarm known variants during the first frames with a per-frame time budget. Warm start 33 ms vs ~3.9 s for 16 variants.
 - No effect: vertex lighting off, skipping the backdrop copy, depth without stencil, `glInvalidateFramebuffer`, skipping readback, triangle instead of `BlitFramebuffer`, rebasing indices to 32 bit.
-- **`glFlush` every 100 draws**: mean 57.7 to 47.7 ms (it lets the driver start work early). Did nothing in Sunshine because that port was bound differently.
+- **`glFlush` every 100 draws**: mean 57.7 to 47.7 ms (it lets the driver start work early). In Sunshine it first seemed to do nothing, judged by frame time in another configuration; every 50 draws later gave -10 ms.
 - Draw merging done properly: group opaque draws by state content + buffer + format into one call (32-bit indices with the base vertex added): 47.7 to 42.7 ms. Foliage that blends and writes depth: join runs into one draw by baking world-space vertices and putting textures into an atlas (1024x1024, 1 px border): upper bound measured first with a throw-away "wrong picture" build (~10 ms), then built: executor CPU 41-45 to 32-35 ms. Measure the upper bound before building.
 - Skipping draws of <= 6 indices: 59 to 47 ms. Many tiny draws cost as much as big ones.
 - Profiling without `perf`: SIGPROF sampler with PC and link register plus `/proc/self/maps`, resolved offline with `nm`. Showed the load time was dominated by font distance-field generation (43%), not rendering; turning outline fonts and vector icons off cut load from 140 to 67 s. Always profile load time separately from frame time.

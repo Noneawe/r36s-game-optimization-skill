@@ -53,6 +53,15 @@ Typical replacements:
 - Present: do not make the game thread wait for the swap. Bound the queue to one or two frames with fences.
 - Streaming buffers: enough segments that the CPU never waits for the GPU to release one.
 
+### If the swap is where you block
+
+Align a render-thread timeline (monotonic timestamps at frame start, swap entry and swap exit) with Mali counters
+sampled every 2 ms on the same clock. Then:
+- GPU nearly idle until the swap: the driver is holding the work. Try `glFlush` every N draws (try 50 and 100; too
+  small an interval costs more than it gains). This was worth about 10 ms for us.
+- Add `glFinish` before the swap: if the swap then takes ~0, it was waiting for the GPU, not for the display.
+- Fragment work of one large final pass stays in the swap; only overlapping it with the next frame's CPU work helps.
+
 ## Step 4. Test whether splitting work across threads can pay
 
 The R36S has four cores. A cheap test of the idea: if a reference renderer has an option to run its stages on one

@@ -73,7 +73,7 @@ Design points seen in its source and docs (not measured one by one, so test each
 - Software prefetch and name-lookup caches in game logic: zero gain, the stalls are not where guessed.
 - Merging draw calls inside one flush: no effect when every draw is preceded by a state change (count flush causes per register first). Merging only matrix-differing draws needs per-vertex matrix selection (UBO of snapshots plus an index attribute) for an estimated ceiling of 25% of draws.
 - Removing individual GPU sync points (e.g. query reads) one at a time: the wait just moves to eglSwapBuffers. Design the pipeline with none (section 2b), then measure GPU busy share.
-- `glFlush` per present, swap-interval tricks, SWAP_EVERY: no change.
+- `glFlush` once per present (just before the swap), swap-interval tricks, SWAP_EVERY: no change. Flushing during the frame is different, see below.
 - Reducing logic frequency of far objects: gain under 5 ms and breaks determinism.
 - Culling our merged batches on CPU against the frustum: zero batches rejected. This does not show that culling is useless: a renderer culling per draw and cluster bounds rejected ~47% of guest draws in the same game.
 
@@ -107,7 +107,7 @@ Work in this order; each step either names the bottleneck or removes a suspect c
 
 ### Techniques worth testing early (they flip between games, so test each)
 
-Specialise fragment programs per state (won in 3 of 4 ports); `glDrawRangeElements` (CoD4: -10 ms; Sunshine: 0); `glFlush` every ~100 draws (Colin McRae: -10 ms; Sunshine: 0); client arrays vs VBOs (Rally Championship: client arrays faster; Sunshine: static VBOs far faster); async swap or GL thread (Rally Championship +big); raise `scaling_max_freq` from 1248 to 1296 MHz in the launcher and restore on exit; `-O3` when the simulation stays bit-identical; PGO; LTO (works in one port, crashed another, so keep it a switch).
+Specialise fragment programs per state (won in 3 of 4 ports); `glDrawRangeElements` (CoD4: -10 ms; Sunshine: 0); `glFlush` every N draws (Colin McRae, N=100: -10 ms; Sunshine, N=50: -10 to -12 ms in its heaviest views, N=10: no gain; an earlier "no effect" result in another configuration did not hold); client arrays vs VBOs (Rally Championship: client arrays faster; Sunshine: static VBOs far faster); async swap or GL thread (Rally Championship +big); raise `scaling_max_freq` from 1248 to 1296 MHz in the launcher and restore on exit; `-O3` when the simulation stays bit-identical; PGO; LTO (works in one port, crashed another, so keep it a switch).
 
 ## 5. Diagnostic checklist when a scene is slow
 
