@@ -1,7 +1,23 @@
 # Optimization process (reusable for any game on this device)
 
+For porting a new game from the start, see `porting-method.md`; this file is its optimization phase.
+
 Follow the steps in order. Each ends with a number that decides the next step. Keep a log (`PERF.md`) with the
 command, the scene, the number and the conclusion, and a decision log with the alternatives you rejected.
+
+## The search loop (every idea goes through it)
+
+1. **Name the symptom as a number**: "swap blocks 35 ms", not "rendering is slow".
+2. **State a hypothesis** and what result would disprove it.
+3. **Bound the gain** with the cheapest experiment: an environment switch, an existing flag, or a throw-away build
+   that draws a wrong picture. No bound worth having, no work.
+4. **Build the smallest change** behind a runtime switch.
+5. **A/B on the same binary**, alternating runs, several scenes. Check determinism and screenshots.
+6. **Log it**, including failures, with the configuration. A "no effect" holds only for that configuration:
+   retest it after the pipeline changes (`glFlush` first looked useless and later gave 10 ms).
+
+Where ideas come from, cheapest first: switches the code already has; counters (draws, GL calls, flush causes);
+Mali counters; the list of GPU waits; a reference port; the platform vendor's guidance.
 
 ## Step 0. Setup (once per game)
 
@@ -15,7 +31,27 @@ command, the scene, the number and the conclusion, and a decision log with the a
 
 Is there another port or renderer of this game, or of a game on the same engine, that runs on the same device?
 If yes, run it in the same scene and compare. This is the fastest way to learn that your own "hardware limit" is a
-software limit. Check its licence before reading it for more than ideas: do not copy code from a GPL project into a
+software limit.
+
+Without touching its code you can measure: frame rate (`scripts/fliprate.py SECONDS PID`, works on any running
+game), CPU per thread, Mali counters. Ask the user to stand still at a recognisable spot and measure both builds
+there with the same effect settings.
+
+If its source or docs are available, fill this table for both renderers, marking each cell "measured", "read in
+code" or "hypothesis":
+
+| Axis | Questions |
+|---|---|
+| CPU threads | how many stages; who decodes commands, who calls GL; frames in flight |
+| GPU sync | queries, readbacks, copies, when GPU work starts |
+| Draws and geometry | draws per frame, culling, batching, instancing, cached geometry, uniform bytes per draw |
+| Shaders | precision, specialisation, when programs are built, what happens when one is missing |
+| Build and settings | compiler flags, PGO, resolution, effects enabled |
+
+Before writing "we do not do X", search the whole renderer for it, not one file. Check that a ratio you explain with
+X is large enough: if the other build submits only 1.2x fewer primitives, culling cannot explain 2.3x geometry cycles.
+
+Check its licence before reading it for more than ideas: do not copy code from a GPL project into a
 permissively licensed one. Treat a downloaded binary as untrusted: separate folder, user's approval.
 
 ## Step 2. Where does the frame go
