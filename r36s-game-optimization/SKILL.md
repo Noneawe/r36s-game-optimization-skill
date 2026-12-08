@@ -7,6 +7,8 @@ description: Method, debugging playbook and measured facts for porting or optimi
 
 Distilled from four ports measured on the device: Super Mario Sunshine (GX to GLES, ~40 experiments), Call of Duty 4 (D3D9 to GLES layer), Colin McRae Rally 2 (OpenGL ES mode) and Rally Championship (own GLES2 engine). Per-game evidence is in `references/case-studies.md`; read it when you need numbers or want to know which trick helped which game. Numbers are for RK3326 at 1296 MHz, GPU 520 MHz, DDR 666 MHz, libmali r13p0.
 
+**Start here for a new game:** follow `references/optimization-process.md` step by step. Measurement scripts are in `scripts/`.
+
 ## 0. Feasibility first (do this before any optimizing)
 
 Estimate from the original hardware workload, but **never call a target physically impossible from one renderer's numbers**. An earlier version of this skill did that and was wrong: a second renderer ran the same game scene on the same device at twice the frame rate.

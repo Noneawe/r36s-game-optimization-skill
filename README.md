@@ -32,6 +32,8 @@ Claude Code loads it in the next session and uses it when you ask about profilin
 ## What is inside
 
 - `r36s-game-optimization/SKILL.md`: feasibility check, measurement method, debugging and bottleneck playbook (with a symptom-to-cause table), what worked and what did not.
+- `r36s-game-optimization/references/optimization-process.md`: the step-by-step process for a new game, with decision points;
+- `r36s-game-optimization/scripts/`: fixed-clock session wrapper, per-thread CPU, Mali counter sampler and per-frame summary;
 - `r36s-game-optimization/references/case-studies.md`: measured evidence from four ports on the device: Super Mario Sunshine, Call of Duty 4, Colin McRae Rally 2 and Rally Championship, with the techniques that flipped between games.
 
 ## Scope and caveats
