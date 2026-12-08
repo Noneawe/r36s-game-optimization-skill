@@ -9,13 +9,13 @@ Distilled from four ports measured on the device: Super Mario Sunshine (GX to GL
 
 ## 0. Feasibility first (do this before any optimizing)
 
-Estimate from the original hardware workload, not from hope:
-- Draw calls per frame at the heaviest scene. Budget on this device: **30-42 us CPU per real draw call in libmali** (Sunshine 42, CoD4 41, Colin McRae 30; a synthetic bare draw is only 12-16 us, so do not plan with that). 30 FPS leaves ~15 ms for the driver, so **about 350-400 draw calls per frame is the ceiling**. GameCube/PS2-era scenes with 700+ draws will not fit.
-- GPU time scales with geometry plus fragments; Mali-G31 MP2 managed ~25 ms for ~15k triangles of vertex/tiler work and ~31 ms of fragments at 640x480 with blending-heavy content in the worst scene.
-- A35 is in-order: pointer-chasing game logic runs at IPC ~0.4. Game logic that took 5 ms on the original console can take 40 ms.
-- Frame time is closer to **CPU(GL thread) + GPU than to max of them** with libmali. Do not count on overlap.
+Estimate from the original hardware workload, but **never call a target physically impossible from one renderer's numbers**. An earlier version of this skill did that and was wrong: a second renderer ran the same game scene on the same device at twice the frame rate.
 
-If the heaviest scene exceeds these by more than 2x, stop and report to the user (target 20 FPS or reduced scope) instead of grinding.
+- CPU cost of a real draw call in libmali was 30-42 us in three ports (a synthetic bare draw only 12-16 us). Use it to estimate the load of the thread that submits GL. It is not a frame-time ceiling: that thread can run in parallel with the game, the command decoder and the GPU.
+- A35 is in-order: pointer-chasing game logic runs at IPC ~0.4. Game logic that took 5 ms on the original console can take 40 ms.
+- The goal is frame time near **max(each CPU stage, GPU)**. If it is near CPU(GL thread) + GPU instead, the renderer serializes them; treat that as a bug to fix, not as a property of the device.
+- Read GPU utilisation from Mali counters first: `MaliGPUActiveCy / (fps * GPU clock)` per frame. Well below ~70% in a slow scene means the GPU is waiting.
+- Before reporting "not reachable", compare with an independent renderer or port of the same or a similar game on the same device, if one exists.
 
 ## 1. Measure before changing
 
@@ -35,12 +35,36 @@ If the heaviest scene exceeds these by more than 2x, stop and report to the user
 - **PGO with clang** (-4..-5% on game logic, consistent). aarch64 glibc has no profile runtime in the clang driver: build `compiler-rt` profile lib from source, instrument with `-Xclang -fprofile-instrument=clang`, link whole-archive, train on-device with real scenarios, rebuild with `-fprofile-use`. Verify determinism after.
 - Internal render scale 0.5: about -16 ms on a fragment-heavy scene; draw-distance culling: about -14 ms but with a floor from draw-call count.
 
+## 2b. Pipeline design that doubled the frame rate
+
+Super Mario Sunshine, same R36S, same spawn view in Delfino Plaza: an independent renderer ([Starlet](https://github.com/Producdevity/starlet), used by [sms-linux-arm-port](https://github.com/Producdevity/sms-linux-arm-port)) ran 24-26 FPS where our GX shim ran ~12 FPS. Measured per frame:
+
+| | Starlet | our shim |
+|---|---|---|
+| GPU active | ~32 ms | ~35 ms |
+| GPU busy share of the frame | 83% | 44% |
+| non-fragment jobs | 1145 | 1245 |
+| vertex/tiler queue cycles | 3.8 M | 8.9 M |
+| CPU, all threads | ~85 ms | ~73 ms |
+| largest CPU thread | ~28 ms | ~46 ms |
+
+It did not win by doing less GPU work, fewer draw calls (job counts are similar) or less total CPU. It won by overlapping: three CPU stages (game, command decode and record, GL submission) each under the frame time, and a GPU that is rarely left waiting.
+
+Design points seen in its source and docs (not measured one by one, so test each):
+- Recording makes no GL calls; recorded segments (every 256 KiB) go to a submission thread while the frame is still being built.
+- No GL queries at all: the one pixel counter the game needs is computed on the CPU.
+- Every readback is asynchronous (PBO plus fence); the console's synchronization points read CPU-side snapshots instead of waiting for the live framebuffer.
+- Indexed geometry stays resident on the GPU, keyed by source and write generation.
+- Per draw it packs only the matrix rows the program reads (at most 480 bytes instead of 3376).
+- EFB copies stay on the GPU; compatible copies share a pass; clears are deferred to open the pass that uses them.
+- Shipped shader list, built before play; missing programs build in the background.
+
 ## 3. What did not work (skip these)
 
 - ThinLTO: segfault at startup for a port that relies on symbol/section layout. Do not retry unless the port has no layout tricks.
 - Software prefetch and name-lookup caches in game logic: zero gain, the stalls are not where guessed.
 - Merging draw calls inside one flush: no effect when every draw is preceded by a state change (count flush causes per register first). Merging only matrix-differing draws needs per-vertex matrix selection (UBO of snapshots plus an index attribute) for an estimated ceiling of 25% of draws.
-- Removing individual GPU sync points (e.g. query reads): the wait just moves to eglSwapBuffers.
+- Removing individual GPU sync points (e.g. query reads) one at a time: the wait just moves to eglSwapBuffers. Design the pipeline with none (section 2b), then measure GPU busy share.
 - `glFlush` per present, swap-interval tricks, SWAP_EVERY: no change.
 - Reducing logic frequency of far objects: gain under 5 ms and breaks determinism.
 - Culling batches on CPU against the frustum when the game already culls: zero batches rejected.
@@ -67,7 +91,7 @@ Work in this order; each step either names the bottleneck or removes a suspect c
 | frame time in multiples of 16.7 ms | display locked to 60 Hz even with swap interval 0 | histogram of frame times |
 | OOM kill early in 3D rendering, process RSS looks fine | `glBufferSubData` on big buffers: Mali copies the whole buffer, GPU-side memory balloons (`MemAvailable` drops, "unaccounted") | use `glMapBufferRange` + `GL_MAP_UNSYNCHRONIZED_BIT` |
 | hitches in the first minutes, audio underruns | shader compilation on the Mali, 250-500 ms per variant | cache `glGetProgramBinary`, prewarm with a per-frame budget |
-| 20-100x slower draws than on the PC | 12-42 us per draw in libmali | draw count first |
+| 20-100x slower draws than on the PC | 12-42 us per draw in libmali | draw count, and whether submission overlaps the GPU |
 | fragment time independent of pixel count after specialising shaders | now CPU/driver bound | tiny scissor, counters |
 | game crashes at start only on device | 32-bit offsets (`_FILE_OFFSET_BITS=64`), ASLR vs low-address allocators (re-exec with `ADDR_NO_RANDOMIZE`), kernel 4.4 lacks `MAP_FIXED_NOREPLACE` | run under qemu-user for the crash, device for the rest |
 | frames fine, then stutter after minutes | thermal or governor change; checks temperature in `/sys/class/thermal/thermal_zone0/temp` | log temp and `scaling_cur_freq` with the CSV |
@@ -82,7 +106,7 @@ Specialise fragment programs per state (won in 3 of 4 ports); `glDrawRangeElemen
 1. Draw calls per frame and GL calls per frame (stats counter by entry point).
 2. Why each flush happened (histogram of the changed state register at flush time). If nearly every draw follows a state change, batching is capped.
 3. Samples of the GL thread: libmali self time = driver CPU per draw; libpthread under swap = waiting for the GPU; under a query read = a sync read.
-4. Mali counters: GPU active % below ~60% means CPU or serialization bound, not GPU bound.
+4. Mali counters: GPU busy well below ~70% means CPU or serialization bound, not GPU bound. Compare per-frame job, primitive and load/store cycle counts between two builds of the same scene.
 5. Trivial-shader test (constant fragment and vertex shader): the floor that shaders cannot go below.
 6. DDR bandwidth was only ~0.3 GB/s: memory-clock tests measure latency, not bandwidth.
 
@@ -91,7 +115,7 @@ Specialise fragment programs per state (won in 3 of 4 ports); `glDrawRangeElemen
 - Stop and ask the user before changing the code base, the graphics API or the renderer architecture, and when the target looks unreachable after the cheap wins above.
 - Keep every hack behind a flag (env or config) and log it in a decisions file with alternatives and the measured result.
 - Determinism check after every change: replay must give identical player position after N frames.
-- Offer a lower-FPS mode (20 or 15) early when the worst scene needs more than ~2x of the budget; do not spend weeks chasing 30.
+- Offer a lower-FPS mode (20 or 15) early when the worst scene needs more than ~2x of the budget, and say that the figure holds for the current renderer only.
 - Never commit game data (ISO, DOL, assets, extracted files); ship the binary, runtime and an extraction script that verifies the user's own image by SHA-1.
 
 ## 7. Device plumbing that cost time

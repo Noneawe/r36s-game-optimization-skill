@@ -4,7 +4,7 @@ A [Claude Code](https://claude.com/claude-code) skill for porting and optimizing
 
 It distills on-device experiments from four native ports (a GameCube game via GX to GLES, a D3D9 shooter via a GLES layer, and two rally games) into:
 
-- a **feasibility check** (draw-call and GPU budgets, when to propose 20 FPS instead of chasing 30),
+- a **feasibility check** (GPU busy share, CPU stage budgets, and why not to call a target impossible from one renderer),
 - a **measurement method** for a device with no `perf` and a stripped GPU driver (sampling profiler, PMU and Mali counters, GL-frame replay variants),
 - a ranked list of **what worked** and **what did not**, with numbers,
 - a diagnostic checklist and decision rules.

@@ -4,7 +4,7 @@ Four ports measured on the same device class. Provenance matters: numbers come f
 
 ## 1. Super Mario Sunshine (GameCube, GX to GLES shim over a decompilation port)
 
-Result: worst scene (Delfino Plaza) ~89 ms/frame, Ricco ~61 ms, hotel ~41 ms. 30 FPS not reachable; project stopped with a written verdict.
+Result: worst scene (Delfino Plaza) ~89 ms/frame, Ricco ~61 ms, hotel ~41 ms with our GX shim. We first wrote that 30 FPS was physically unreachable. **That verdict was withdrawn:** an independent port (sms-linux-arm-port with the Starlet renderer, release v0.1.2) ran 24-26 FPS on the same device in a Delfino spawn view where our build ran ~12 FPS (81 ms median). One scene, one run per build, no camera movement; neither build reached 30 FPS there. Counter comparison and design notes: SKILL.md section 2b.
 
 - 764 draws per frame in the worst scene; ~42 us per draw in libmali regardless of triangle count (replay of one recorded GL frame: 1 triangle per draw still cost 32 ms).
 - GPU active ~56 ms per frame (Mali counters), CPU of the GL thread ~43 ms; the frame behaved like their sum.
@@ -58,9 +58,9 @@ Result: stage LEVEL33 at 640x480 from ~23 to ~60 FPS (approximate interleaved av
 ## Cross-cutting rules these four support
 
 1. Probe the device first (GL version, extensions, limits, per-call costs). Do not design from desktop assumptions (no S3TC, no clip control, no anisotropy, 4.4 kernel, 1 GB shared RAM).
-2. Real draw calls cost 30-42 us; a synthetic bare draw 12-16 us. Plan for the real figure.
+2. Real draw calls cost 30-42 us of CPU; a synthetic bare draw 12-16 us. Use the real figure for the submitting thread's load, not as a hardware frame-time ceiling.
 3. Fragment shader specialisation (state as compile-time constants) was the biggest single win in three of four ports. Do it before anything exotic. Cache program binaries and prewarm.
-4. Mali defers fragment work to the swap: submission and GPU serialize unless a GL thread/async swap overlaps them. Measure the split (tiny scissor, swap wait, counters) before choosing.
+4. Mali defers fragment work to the swap: submission and GPU serialize unless the renderer is built to overlap them (a GL thread alone is not enough if anything waits for the GPU mid-frame). Measure the split (tiny scissor, swap wait, counters) before choosing.
 5. Merge draws only after a throw-away upper-bound experiment, and only when state is really equal (count why each batch flushes).
 6. Dynamic buffers: `glMapBufferRange` unsynchronized (or persistent mapping), never `glBufferSubData` in a hot path.
 7. Check each trick per game: `glFlush` cadence, `glDrawRangeElements`, VAO caching, VBO vs client arrays all had opposite results across these ports.
