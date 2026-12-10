@@ -76,6 +76,9 @@ Design points seen in its source and docs (not measured one by one, so test each
 - `glFlush` once per present (just before the swap), swap-interval tricks, SWAP_EVERY: no change. Flushing during the frame is different, see below.
 - Reducing logic frequency of far objects: gain under 5 ms and breaks determinism.
 - Culling our merged batches on CPU against the frustum: zero batches rejected. This does not show that culling is useless: a renderer culling per draw and cluster bounds rejected ~47% of guest draws in the same game.
+- Per-batch frustum culling in a shim (Sunshine, vertex test on the clip coordinates the shader writes): 16-32% of triangle batches rejected, picture and game state identical, frame time unchanged within noise (spawn 64.5/68.9 vs 66.5/68.2 ms). With the swap wait and the game thread dominating, fewer draws on the GL thread bought nothing. Measure the share of GL-thread time that is swap wait before building a culler.
+- Deferred present (swap n flushes into the next frame): gain only in one view (74 to 67 ms), none elsewhere; keep it behind a flag.
+- Splitting the GL thread further after a decode thread exists: nothing to split. Its samples were 49% waiting, 40% libmali, ~1% own code, and one GL context cannot be shared by two threads.
 
 ## 4. Debugging and bottleneck hunting playbook
 
@@ -107,7 +110,7 @@ Work in this order; each step either names the bottleneck or removes a suspect c
 
 ### Techniques worth testing early (they flip between games, so test each)
 
-Specialise fragment programs per state (won in 3 of 4 ports); `glDrawRangeElements` (CoD4: -10 ms; Sunshine: 0); `glFlush` every N draws (Colin McRae, N=100: -10 ms; Sunshine, N=50: -10 to -12 ms in its heaviest views, N=10: no gain; an earlier "no effect" result in another configuration did not hold); client arrays vs VBOs (Rally Championship: client arrays faster; Sunshine: static VBOs far faster); async swap or GL thread (Rally Championship +big); raise `scaling_max_freq` from 1248 to 1296 MHz in the launcher and restore on exit; `-O3` when the simulation stays bit-identical; PGO; LTO (works in one port, crashed another, so keep it a switch).
+Specialise fragment programs per state (won in 3 of 4 ports); `glDrawRangeElements` (CoD4: -10 ms; Sunshine: 0); `glFlush` every N draws (Colin McRae, N=100: -10 ms; Sunshine, N=50: -10 to -12 ms in its heaviest views, N=10: no gain; an earlier "no effect" result in another configuration did not hold); client arrays vs VBOs (Rally Championship: client arrays faster; Sunshine: static VBOs far faster); async swap or GL thread (Rally Championship +big); a decode thread in front of the GL thread (Sunshine: parse, state and batching on their own thread, GL calls proxied to the GL thread through a second queue; -8 to -16 ms in every scene, hotel 43 to 33 ms; core placement of the new thread changed the result, so test it; run-to-run spread grew); raise `scaling_max_freq` from 1248 to 1296 MHz in the launcher and restore on exit; `-O3` when the simulation stays bit-identical; PGO; LTO (works in one port, crashed another, so keep it a switch).
 
 ## 5. Diagnostic checklist when a scene is slow
 
